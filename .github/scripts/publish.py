@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import zipfile
 
 
 REPO = "elleena3/folio-releases"
@@ -34,7 +35,15 @@ def check_assets(tag):
         raise ValueError("The update package does not match the manifest checksum.")
     if package.read_bytes() not in installer.read_bytes():
         raise ValueError("Setup does not contain the exact Windows update package.")
-    return [installer, manifest, package]
+    # The installer holds an LGPL video converter, so its source is released beside it.
+    source = staging / "Legacy-video-source.zip"
+    with zipfile.ZipFile(source) as archive:
+        members = archive.namelist()
+    for needed in (r"ffmpeg-[0-9.]+\.tar\.xz", r"libvpx-[0-9.]+\.tar\.gz", r"opus-[0-9.]+\.tar\.gz",
+                   r"build_legacy_video\.sh"):
+        if not any(re.fullmatch(needed, name) for name in members):
+            raise ValueError("The video converter source is incomplete.")
+    return [installer, manifest, package, source]
 
 
 def release_info(tag):
@@ -77,7 +86,8 @@ def main():
     if release is None:
         gh("release", "create", tag, "--repo", REPO, "--target", "main", "--draft",
            "--title", f"Folio {tag[1:]} · Windows x64", "--notes",
-           "Windows x64 설치 파일은 Folio-Setup.exe입니다. 설치된 Folio는 새 버전을 자동으로 확인합니다.")
+           "Windows x64 설치 파일은 Folio-Setup.exe입니다. 설치된 Folio는 새 버전을 자동으로 확인합니다. "
+           "Legacy-video-source.zip은 함께 설치되는 동영상 변환 도구의 원본 소스이며, 설치에는 필요하지 않습니다.")
         release = release_info(tag)
 
     if release["isPrerelease"]:
